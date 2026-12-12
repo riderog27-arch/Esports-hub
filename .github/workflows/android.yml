@@ -1,52 +1,85 @@
-name: Wickborn Android Release
+name: Wickborn Android Build
+
 on:
-  workflow_dispatch:
   push:
     branches: [main]
+  workflow_dispatch:
+
 permissions:
   contents: write
+
 jobs:
-  build:
+  android:
+    name: Build signed APK and AAB
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - name: Prepare game asset
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Verify game HTML
         run: |
-          if [ ! -s app/src/main/assets/index.html ]; then
-            cp "app/src/main/assets/Wickborn (3).html" app/src/main/assets/index.html
-          fi
           test -s app/src/main/assets/index.html
-      - uses: actions/setup-java@v4
+          echo "Game HTML found."
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
-      - uses: android-actions/setup-android@v3
-      - name: Install Android SDK
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
         run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
-      - uses: gradle/gradle-build-action@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.13"
-          arguments: assembleDebug
-      - name: Decode signing keystore
-        if: ${{ secrets.WICKBORN_KEYSTORE_BASE64 != '' }}
+          gradle-version: '8.13'
+
+      - name: Check signing secrets
+        env:
+          KS: ${{ secrets.WICKBORN_KEYSTORE_BASE64 }}
+          SP: ${{ secrets.WICKBORN_STORE_PASSWORD }}
+          KA: ${{ secrets.WICKBORN_KEY_ALIAS }}
+          KP: ${{ secrets.WICKBORN_KEY_PASSWORD }}
+        run: |
+          missing=0
+          for name in KS SP KA KP; do
+            if [ -z "${!name}" ]; then
+              echo "Missing signing secret: $name"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Add all four WICKBORN_* repository secrets before building."
+            exit 1
+          fi
+
+      - name: Decode release keystore
         env:
           KEY_B64: ${{ secrets.WICKBORN_KEYSTORE_BASE64 }}
-        run: echo "$KEY_B64" | base64 --decode > "$RUNNER_TEMP/wickborn-release.jks"
-      - name: Build signed release APK and AAB
-        if: ${{ secrets.WICKBORN_KEYSTORE_BASE64 != '' && secrets.WICKBORN_STORE_PASSWORD != '' && secrets.WICKBORN_KEY_ALIAS != '' && secrets.WICKBORN_KEY_PASSWORD != '' }}
+        run: |
+          echo "$KEY_B64" | base64 --decode > "$RUNNER_TEMP/wickborn-release.jks"
+          test -s "$RUNNER_TEMP/wickborn-release.jks"
+
+      - name: Build optimized signed APK and AAB
         env:
           WICKBORN_KEYSTORE: ${{ runner.temp }}/wickborn-release.jks
           WICKBORN_STORE_PASSWORD: ${{ secrets.WICKBORN_STORE_PASSWORD }}
           WICKBORN_KEY_ALIAS: ${{ secrets.WICKBORN_KEY_ALIAS }}
           WICKBORN_KEY_PASSWORD: ${{ secrets.WICKBORN_KEY_PASSWORD }}
-        run: gradle assembleRelease bundleRelease
-      - name: Stop if signing secrets are missing
-        if: ${{ secrets.WICKBORN_KEYSTORE_BASE64 == '' || secrets.WICKBORN_STORE_PASSWORD == '' || secrets.WICKBORN_KEY_ALIAS == '' || secrets.WICKBORN_KEY_PASSWORD == '' }}
+        run: gradle --no-daemon clean assembleRelease bundleRelease
+
+      - name: Verify release outputs
         run: |
-          echo "Required Wickborn signing secrets are missing or incomplete."
-          exit 1
-      - name: Publish direct APK and AAB downloads
+          test -s app/build/outputs/apk/release/app-release.apk
+          test -s app/build/outputs/bundle/release/app-release.aab
+
+      - name: Publish separate APK and AAB downloads
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.0.0 app/build/outputs/apk/release/app-release.apk app/build/outputs/bundle/release/app-release.aab --title "Wickborn v1.0.0" --notes "First release of Wickborn for Android. Signed APK and Android App Bundle." --target "$GITHUB_SHA" --latest
+          gh release create v1.0.0 app/build/outputs/apk/release/app-release.apk app/build/outputs/bundle/release/app-release.aab --title "Wickborn v1.0.0" --notes "First Android release. Signed APK and Android App Bundle, optimized with R8." --target "$GITHUB_SHA" --latest
