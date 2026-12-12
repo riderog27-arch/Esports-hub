@@ -84,4 +84,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.0.0 app/build/outputs/apk/release/app-release.apk app/build/outputs/bundle/release/app-release.aab --title "Wickborn v1.0.0" --notes "First Android release. Signed APK and Android App Bundle, optimized with R8." --target "$GITHUB_SHA" --latest
+          gh release create v1.0.1 app/build/outputs/apk/release/app-release.apk app/build/outputs/bundle/release/app-release.aab --title "Wickborn v1.0.1" --notes "Logo update. Signed APK and Android App Bundle, optimized with R8." --target "$GITHUB_SHA" --latest
