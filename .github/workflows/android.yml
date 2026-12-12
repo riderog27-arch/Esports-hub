@@ -17,9 +17,11 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: android-actions/setup-android@v3
+      - name: Install Android 17 SDK
+        run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
       - uses: gradle/gradle-build-action@v3
         with:
-          gradle-version: "8.9"
+          gradle-version: "8.13"
           arguments: assembleDebug
       - name: Decode signing keystore
         if: ${{ secrets.WICKBORN_KEYSTORE_BASE64 != "" }}
