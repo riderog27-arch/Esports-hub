@@ -1,45 +1,52 @@
-name: Wickborn Android Build
+name: Wickborn Android Release
 on:
   workflow_dispatch:
   push:
     branches: [main]
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify game HTML exists
-        run: test -s app/src/main/assets/index.html || { echo "Missing app/src/main/assets/index.html"; exit 1; }
+      - name: Prepare game asset
+        run: |
+          if [ ! -s app/src/main/assets/index.html ]; then
+            cp "app/src/main/assets/Wickborn (3).html" app/src/main/assets/index.html
+          fi
+          test -s app/src/main/assets/index.html
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
       - uses: android-actions/setup-android@v3
-      - name: Install Android 17 SDK
+      - name: Install Android SDK
         run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
       - uses: gradle/gradle-build-action@v3
         with:
           gradle-version: "8.13"
           arguments: assembleDebug
       - name: Decode signing keystore
-        if: ${{ secrets.WICKBORN_KEYSTORE_BASE64 != "" }}
+        if: ${{ secrets.WICKBORN_KEYSTORE_BASE64 != '' }}
         env:
           KEY_B64: ${{ secrets.WICKBORN_KEYSTORE_BASE64 }}
         run: echo "$KEY_B64" | base64 --decode > "$RUNNER_TEMP/wickborn-release.jks"
-      - name: Build signed APK and AAB
-        if: ${{ secrets.WICKBORN_KEYSTORE_BASE64 != "" }}
+      - name: Build signed release APK and AAB
+        if: ${{ secrets.WICKBORN_KEYSTORE_BASE64 != '' && secrets.WICKBORN_STORE_PASSWORD != '' && secrets.WICKBORN_KEY_ALIAS != '' && secrets.WICKBORN_KEY_PASSWORD != '' }}
         env:
           WICKBORN_KEYSTORE: ${{ runner.temp }}/wickborn-release.jks
           WICKBORN_STORE_PASSWORD: ${{ secrets.WICKBORN_STORE_PASSWORD }}
           WICKBORN_KEY_ALIAS: ${{ secrets.WICKBORN_KEY_ALIAS }}
           WICKBORN_KEY_PASSWORD: ${{ secrets.WICKBORN_KEY_PASSWORD }}
         run: gradle assembleRelease bundleRelease
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wickborn-apk-aab
-          path: |
-            app/build/outputs/apk/**/*.apk
-            app/build/outputs/bundle/**/*.aab
-          if-no-files-found: error
+      - name: Stop if signing secrets are missing
+        if: ${{ secrets.WICKBORN_KEYSTORE_BASE64 == '' || secrets.WICKBORN_STORE_PASSWORD == '' || secrets.WICKBORN_KEY_ALIAS == '' || secrets.WICKBORN_KEY_PASSWORD == '' }}
+        run: |
+          echo "Required Wickborn signing secrets are missing or incomplete."
+          exit 1
+      - name: Publish direct APK and AAB downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0.0 app/build/outputs/apk/release/app-release.apk app/build/outputs/bundle/release/app-release.aab --title "Wickborn v1.0.0" --notes "First release of Wickborn for Android. Signed APK and Android App Bundle." --target "$GITHUB_SHA" --latest
