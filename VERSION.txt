@@ -1,0 +1,6 @@
+Wickborn Android
+Version: 1.0.0
+Version code: 1
+Release: First Android release
+Build outputs: Signed APK and Android App Bundle (AAB)
+Release optimization: R8 code shrinking, obfuscation, and resource shrinking enabled.
